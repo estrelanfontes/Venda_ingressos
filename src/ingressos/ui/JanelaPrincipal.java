@@ -45,8 +45,11 @@ public final class JanelaPrincipal extends JFrame {
 
     private final JTextField campoBusca = new JTextField(20);
 
-    // Simulação em background
+    // Carga pesada em background (simulação OU benchmark): só uma por vez, senão uma mede a outra.
     private final AtomicBoolean simulando = new AtomicBoolean(false);
+
+    // Auto-refresh da tabela; o benchmark o pausa enquanto roda para não gerar ruído na medição.
+    private Timer timerAtualizacao;
 
     private String termoBuscaAtivo = ""; 
 
@@ -69,6 +72,8 @@ public final class JanelaPrincipal extends JFrame {
         abas.addTab("Eventos", abaEventos());
         abas.addTab("Comprar / Cancelar", abaCompras());
         abas.addTab("Simulação", abaSimulacao());
+        abas.addTab("Benchmark", new PainelBenchmark(simulando,
+                () -> timerAtualizacao.stop(), () -> timerAtualizacao.start(), this::logar));
         abas.addTab("Log", new JScrollPane(log));
         add(abas, BorderLayout.CENTER);
 
@@ -207,7 +212,10 @@ public final class JanelaPrincipal extends JFrame {
         p.add(scroll, BorderLayout.CENTER);
         
         b.addActionListener(e -> {
-            if (!simulando.compareAndSet(false, true)) return;
+            if (!simulando.compareAndSet(false, true)) {
+                erro("Já existe uma simulação ou um benchmark em execução. Aguarde terminar.");
+                return;
+            }
             b.setEnabled(false);
             saida.setText("Executando...");
             int n = Integer.parseInt(u.getText().trim());
@@ -363,9 +371,9 @@ public final class JanelaPrincipal extends JFrame {
 
     private void iniciarAtualizacaoAutomatica() {
         // Refresca a tabela a cada 1s, para ver mudanças vindas de outras operações.
-        Timer t = new Timer(1000, e -> atualizarTabela());
-        t.setRepeats(true);
-        t.start();
+        timerAtualizacao = new Timer(1000, e -> atualizarTabela());
+        timerAtualizacao.setRepeats(true);
+        timerAtualizacao.start();
     }
 
     // ------------------------------------------------------------- utilidades

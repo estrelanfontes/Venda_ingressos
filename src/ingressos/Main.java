@@ -5,6 +5,7 @@ import ingressos.modelo.NegocioException;
 import ingressos.modelo.Venda;
 import ingressos.persistencia.ArmazenamentoCsv;
 import ingressos.servico.IngressoService;
+import ingressos.simulacao.Benchmark;
 import ingressos.simulacao.Simulador;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -30,6 +31,10 @@ import akka.actor.typed.javadsl.AskPattern;
  * <pre>
  *   java -cp out ingressos.Main                      (menu interativo)
  *   java -cp out ingressos.Main --simular [N] [ops]  (simulação direta, sem menu)
+ *   java -cp out ingressos.Main --gui [--akka]       (janela; o benchmark é a aba "Benchmark")
+ * </pre>
+ * No menu interativo, a opção 10 executa o benchmark Locks x Akka.
+ * <pre>
  * </pre>
  */
 public final class Main {
@@ -86,6 +91,7 @@ public final class Main {
                         case "7" -> salvar();
                         case "8" -> carregar();
                         case "9" -> simular();
+                        case "10" -> benchmark();
                         case "0" -> {
                             if (perguntar("Salvar antes de sair? (s/n): ").equalsIgnoreCase("s")) {
                                 salvar();
@@ -126,6 +132,7 @@ public final class Main {
                 7) Salvar em arquivo
                 8) Carregar do arquivo
                 9) Simular N usuários simultâneos
+                10) Benchmark Locks x Akka (tempo e speedup por nº de threads)
                 0) Sair""");
         System.out.print("Escolha: ");
     }
@@ -212,6 +219,42 @@ public final class Main {
         Simulador.imprimir(r, System.out);
         system.terminate();
     }
+
+    /**
+     * Opção 10: benchmark comparativo. A medição está em {@link Benchmark}; aqui só se pergunta a
+     * configuração, mostra o andamento e imprime as tabelas. Usa repositórios próprios e isolados.
+     */
+    private void benchmark() throws Exception {
+        System.out.println("Benchmark Locks x Akka (repositórios isolados: seus dados não são alterados). Enter = valor padrão.");
+        Benchmark.Config p = Benchmark.Config.PADRAO;
+        int ops = perguntarInt("Operações totais", p.totalOps());
+        int repeticoes = perguntarInt("Repetições medidas", p.repeticoes());
+        int aquecimento = perguntarInt("Execuções de aquecimento (descartadas)", p.aquecimento());
+        String th = perguntar("Threads separadas por vírgula [1,2,4,8]: ").trim();
+        int[] threads = th.isEmpty() ? p.threads() : Benchmark.Config.lerThreads(th);
+        int custo = perguntarInt("Custo de CPU por operação, em microssegundos (0 = nenhum)", p.custoUs());
+        Benchmark.Config cfg = new Benchmark.Config(ops, threads, aquecimento, repeticoes, p.seed(), custo).validada();
+
+        System.out.println("Executando " + cfg.totalExecucoes() + " execuções (pode levar alguns minutos)...");
+        Benchmark.Resultado r = Benchmark.executar(cfg,
+                (feitas, total, desc) -> {
+                    if (feitas < total) System.out.printf("  [%d/%d] %s%n", feitas + 1, total, desc);
+                },
+                () -> false);
+        Benchmark.imprimir(r, System.out);
+
+        if (perguntar("Gravar CSV e gráficos (PNG) na pasta 'resultados'? (s/n): ").trim().equalsIgnoreCase("s")) {
+            Path pasta = Path.of("resultados");
+            Benchmark.exportar(r, pasta);
+            System.out.println("Arquivos gravados em " + pasta.toAbsolutePath());
+        }
+    }
+
+    private int perguntarInt(String rotulo, int padrao) {
+        String t = perguntar(rotulo + " [" + padrao + "]: ").trim();
+        return t.isEmpty() ? padrao : Integer.parseInt(t);
+    }
+
     // ------------------------------------------------------------------ utilidades de UI
 
     private void imprimirTabela(List<EventoDados> eventos) {
@@ -237,33 +280,5 @@ public final class Main {
     private String perguntar(String mensagem) {
         System.out.print(mensagem);
         return in.nextLine();
-    }
-
-    public static void executarBenchmark(ArmazenamentoCsv csv, int usuarios, int ops, int repeticoes)throws Exception {
-    int capacidade = Math.max(50, usuarios * ops / 10); // fixa para os dois modos
-    List<Long> t1 = new ArrayList<>(), tn = new ArrayList<>();
-
-    for (int r = 0; r < repeticoes; r++) {
-        // T(1): Akka sequencial (1 usuário executando N*ops operações)
-        RepositorioAkka akka = new RepositorioAkka(csv);
-        Simulador.Resultado seq = new Simulador().executar(
-            akka, 1, usuarios * ops, capacidade, 42L);
-        akka.encerrar();
-        t1.add(seq.duracaoMs());
-
-        // T(N): locks paralelo (N usuários, ops cada)
-        IngressoService locks = new IngressoService(csv);
-        Simulador.Resultado par = new Simulador().executar(
-            locks, usuarios, ops, capacidade, 42L);
-        tn.add(par.duracaoMs());
-    }
-    // descarta warm-up (primeira repetição)
-    double m1 = media(t1.subList(1, t1.size()));
-    double mn = media(tn.subList(1, tn.size()));
-    System.out.printf("T(1)=%.1f ms  T(N)=%.1f ms  Speed-up=%.2fx%n", m1, mn, m1 / mn);
-    }
-
-    private static double media(List<Long> valores) {
-        return valores.stream().mapToLong(Long::longValue).average().orElse(0);
     }
 }

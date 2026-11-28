@@ -37,7 +37,7 @@ public class SimuladorActor extends AbstractBehavior<SimuladorActor.Comando> {
         CompletableFuture.supplyAsync(() -> {
             try {
                 return new Simulador().executar(repositorio, cmd.usuarios(),
-                        cmd.opsPorUsuario(), cmd.capacidade(), cmd.seed());
+                    cmd.capacidade(), cmd.opsPorUsuario(), cmd.seed());
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }

@@ -105,6 +105,7 @@ public class RepositorioAkka implements Repositorio {
 
     public void encerrar() {
         system.terminate();
+        system.getWhenTerminated().toCompletableFuture().join(); // espera de fato terminar (o benchmark cria muitos sistemas)
     }
 
     // helper para reduzir boilerplate
